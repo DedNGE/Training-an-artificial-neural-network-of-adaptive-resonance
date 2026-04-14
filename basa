@@ -1,0 +1,347 @@
+# -*- coding: utf-8 -*-
+"""ART-1 нейронная сеть с визуализацией 2×6 пикселей"""
+
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+from IPython.display import clear_output, display
+
+# 1. Исходные данные (бинарные образцы) - 12 бит (2×6)
+raw_data = [
+    "1 1 1 1 1 1 1 0 0 0 0 0",
+    "1 1 0 1 0 0 1 0 1 0 1 1",
+    "0 1 1 1 1 1 1 0 0 0 0 0",
+    "0 1 0 1 0 0 1 0 1 0 1 0",
+    "0 1 1 1 1 0 1 0 0 0 0 0"
+]
+
+# Преобразуем в бинарные списки
+samples = []
+for line in raw_data:
+    bits = [int(x) for x in line.split()]
+    samples.append(bits)
+
+# Параметры отображения
+PIXEL_ROWS = 2    # 2 строки
+PIXEL_COLS = 6    # 6 столбцов
+
+print("Исходные бинарные образцы (2×6 = 12 пикселей):")
+for i, s in enumerate(samples):
+    print(f"Образец {i+1}: {s}")
+    # Показываем в виде матрицы 2×6
+    matrix = np.array(s).reshape(PIXEL_ROWS, PIXEL_COLS)
+    print(f"  Матрица {PIXEL_ROWS}×{PIXEL_COLS}:")
+    for row in matrix:
+        print(f"    {row}")
+    print()
+
+# Функция для отображения бинарного вектора в виде сетки 2×6
+def show_pixel_grid(binary_vector, title=""):
+    """
+    Отображает бинарный вектор в виде сетки пикселей 2×6
+    binary_vector: список из 12 элементов (0 или 1)
+    """
+    if len(binary_vector) != PIXEL_ROWS * PIXEL_COLS:
+        print(f"Ошибка: размер вектора {len(binary_vector)} не соответствует {PIXEL_ROWS}×{PIXEL_COLS}")
+        return
+
+    # Преобразуем в матрицу 2×6
+    matrix = np.array(binary_vector).reshape(PIXEL_ROWS, PIXEL_COLS)
+
+    # Создаём фигуру
+    fig, ax = plt.subplots(figsize=(6, 2))
+
+    # Рисуем сетку
+    for i in range(PIXEL_ROWS):
+        for j in range(PIXEL_COLS):
+            color = 'black' if matrix[i, j] == 1 else 'white'
+            rect = patches.Rectangle((j, PIXEL_ROWS-i-1), 1, 1,
+                                     facecolor=color,
+                                     edgecolor='gray',
+                                     linewidth=0.5)
+            ax.add_patch(rect)
+
+    # Настройки отображения
+    ax.set_xlim(0, PIXEL_COLS)
+    ax.set_ylim(0, PIXEL_ROWS)
+    ax.set_aspect('equal')
+    ax.axis('off')
+    ax.set_title(title, fontsize=12, pad=10)
+
+    plt.tight_layout()
+    plt.show()
+
+def show_multiple_grids(vectors_dict, title=""):
+    """
+    Отображает несколько бинарных векторов в одной фигуре
+    vectors_dict: словарь {название: вектор}
+    """
+    n = len(vectors_dict)
+    if n == 0:
+        return
+
+    fig, axes = plt.subplots(1, n, figsize=(3*n, 2))
+    if n == 1:
+        axes = [axes]
+
+    for idx, (name, binary_vector) in enumerate(vectors_dict.items()):
+        matrix = np.array(binary_vector).reshape(PIXEL_ROWS, PIXEL_COLS)
+
+        for i in range(PIXEL_ROWS):
+            for j in range(PIXEL_COLS):
+                color = 'black' if matrix[i, j] == 1 else 'white'
+                rect = patches.Rectangle((j, PIXEL_ROWS-i-1), 1, 1,
+                                        facecolor=color,
+                                        edgecolor='gray',
+                                        linewidth=0.5)
+                axes[idx].add_patch(rect)
+
+        axes[idx].set_xlim(0, PIXEL_COLS)
+        axes[idx].set_ylim(0, PIXEL_ROWS)
+        axes[idx].set_aspect('equal')
+        axes[idx].axis('off')
+        axes[idx].set_title(name, fontsize=9)
+
+    plt.suptitle(title, fontsize=12)
+    plt.tight_layout()
+    plt.show()
+
+def show_prototypes_grid(B_weights):
+    """Показать все запомненные нейронами образцы в виде сетки 2×6"""
+    if not B_weights:
+        print("Нейронов ещё нет.")
+        return
+
+    n = len(B_weights)
+    # Определяем количество строк и столбцов для отображения прототипов
+    cols = min(3, n)
+    rows = (n + cols - 1) // cols
+
+    fig, axes = plt.subplots(rows, cols, figsize=(3*cols, 2*rows))
+    if rows == 1 and cols == 1:
+        axes = np.array([[axes]])
+    elif rows == 1:
+        axes = axes.reshape(1, -1)
+    elif cols == 1:
+        axes = axes.reshape(-1, 1)
+
+    for idx, b in enumerate(B_weights):
+        row = idx // cols
+        col = idx % cols
+        matrix = np.array(b).reshape(PIXEL_ROWS, PIXEL_COLS)
+
+        for i in range(PIXEL_ROWS):
+            for j in range(PIXEL_COLS):
+                color = 'black' if matrix[i, j] == 1 else 'white'
+                rect = patches.Rectangle((j, PIXEL_ROWS-i-1), 1, 1,
+                                        facecolor=color,
+                                        edgecolor='gray',
+                                        linewidth=0.5)
+                axes[row, col].add_patch(rect)
+
+        axes[row, col].set_xlim(0, PIXEL_COLS)
+        axes[row, col].set_ylim(0, PIXEL_ROWS)
+        axes[row, col].set_aspect('equal')
+        axes[row, col].axis('off')
+        axes[row, col].set_title(f"Нейрон {idx+1}", fontsize=10)
+
+    # Скрываем лишние подграфики
+    for idx in range(n, rows*cols):
+        row = idx // cols
+        col = idx % cols
+        axes[row, col].axis('off')
+
+    plt.suptitle("Запомненные образцы (прототипы)", fontsize=14)
+    plt.tight_layout()
+    plt.show()
+
+# 2. Параметры сети ART-1
+n_input = len(samples[0])   # размерность входного вектора (12)
+rho = 0.6                   # параметр сходства (порог vigilance)
+
+# Веса слоя распознавания (T_j) и слоя сравнения (B_j)
+T_weights = []
+B_weights = []
+
+
+# 3. Функции ART-1 алгоритма
+def compute_activation(sample, T_weights):
+    """Вычисляет выходы нейронов распознавания"""
+    if not T_weights:
+        return []
+    activations = []
+    for t in T_weights:
+        act = np.dot(t, sample)
+        activations.append(act)
+    return activations
+
+def winner_take_max(activations):
+    """Выбор нейрона-победителя (максимальная активация)"""
+    if not activations:
+        return None, None
+    max_act = max(activations)
+    idx = activations.index(max_act)
+    return idx, max_act
+
+def compute_match(sample, b_weights):
+    """Вычисляет меру совпадения: || X ∧ B_j || / || X ||"""
+    and_vector = [int(sample[i] and b_weights[i]) for i in range(len(sample))]
+    sum_and = sum(and_vector)
+    sum_x = sum(sample)
+    if sum_x == 0:
+        return 0.0
+    return sum_and / sum_x
+
+def update_weights(sample, winner_idx, T_weights, B_weights):
+    """Обновление весов T_j и B_j для нейрона-победителя"""
+    new_T = [int(T_weights[winner_idx][i] and sample[i]) for i in range(len(sample))]
+    new_B = new_T.copy()
+    T_weights[winner_idx] = new_T
+    B_weights[winner_idx] = new_B
+    return T_weights, B_weights
+
+def add_new_neuron(sample, T_weights, B_weights):
+    """Добавление нового нейрона в слой распознавания"""
+    T_weights.append(sample.copy())
+    B_weights.append(sample.copy())
+    print(f"--> Добавлен новый нейрон {len(T_weights)}")
+    return T_weights, B_weights
+
+# 4. Обучение по шагам
+print("Начало обучения сети ART-1 (пошаговый режим)")
+
+for epoch in range(1):
+    for step_idx, sample in enumerate(samples):
+        print(f"Шаг {step_idx+1}: предъявление образца {step_idx+1}")
+
+        # Отображаем текущий образец в виде сетки 2×6
+        show_pixel_grid(sample, title=f"Текущий образец {step_idx+1}")
+        print(f"Бинарный код: {sample}")
+        # Показываем в виде матрицы 2×6
+        matrix = np.array(sample).reshape(PIXEL_ROWS, PIXEL_COLS)
+        print(f"Матрица {PIXEL_ROWS}×{PIXEL_COLS}:")
+        for row in matrix:
+            print(f"  {row}")
+
+        # Если нейронов ещё нет – создаём первый
+        if len(T_weights) == 0:
+            print("\nНейронов нет. Создаём первый нейрон.")
+            T_weights, B_weights = add_new_neuron(sample, T_weights, B_weights)
+            print("Выходы S_j нейронов распознавания: нет нейронов")
+            print("Результат сравнения: не применялось (нет нейрона-победителя)")
+        else:
+            # Шаг 1: вычислить активации
+            activations = compute_activation(sample, T_weights)
+            print(f"\nВыходные значения S_j нейронов распознавания: {[f'{x:.2f}' for x in activations]}")
+
+            # Шаг 2: выбрать победителя
+            winner, act_val = winner_take_max(activations)
+            print(f"Нейрон-победитель: {winner+1} (активация = {act_val:.2f})")
+            print(f"Веса B_{winner+1}: {B_weights[winner]}")
+
+            # Шаг 3: проверить сходство
+            b_winner = B_weights[winner]
+            match = compute_match(sample, b_winner)
+            print(f"\nМера совпадения (|| X ∧ B_j || / || X ||) = {match:.3f}")
+            print(f"Порог сходства (ρ) = {rho}")
+
+            # Показываем сравнение образца и отклика нейрона-победителя
+            and_vector = [int(sample[i] and b_winner[i]) for i in range(len(sample))]
+            print(f"\nРезультат сравнения текущего образца и отклика от нейрона-победителя:")
+            print(f"  AND (X ∧ B): {and_vector}")
+            print(f"  Количество совпавших единиц: {sum(and_vector)} из {sum(sample)}")
+
+            # Визуализируем сравнение
+            comparison_dict = {
+                "Текущий образец (X)": sample,
+                f"Прототип нейрона {winner+1} (B)": b_winner,
+                "AND (X ∧ B)": and_vector
+            }
+            show_multiple_grids(comparison_dict, "Сравнение образца с прототипом")
+
+            if match >= rho:
+                # Резонанс: обновить веса победителя
+                print("\n✅ Резонанс! Сходство выше порога. Обновляем веса нейрона-победителя.")
+                T_weights, B_weights = update_weights(sample, winner, T_weights, B_weights)
+                print(f"Новые веса T_{winner+1}: {T_weights[winner]}")
+                print(f"Новые веса B_{winner+1}: {B_weights[winner]}")
+            else:
+                # Затормаживание: ищем другой нейрон или создаём новый
+                print("\n❌ Сходство ниже порога. Ищем другой нейрон...")
+
+                # Ищем другой подходящий нейрон
+                remaining_activ = activations.copy()
+                remaining_activ[winner] = -1
+                new_winner = None
+
+                while max(remaining_activ) >= 0:
+                    cand = remaining_activ.index(max(remaining_activ))
+                    cand_match = compute_match(sample, B_weights[cand])
+                    if cand_match >= rho:
+                        new_winner = cand
+                        break
+                    else:
+                        remaining_activ[cand] = -1
+
+                if new_winner is not None:
+                    print(f"Найден другой подходящий нейрон {new_winner+1} (сходство = {cand_match:.3f} >= {rho})")
+                    T_weights, B_weights = update_weights(sample, new_winner, T_weights, B_weights)
+                    print(f"Обновлены веса нейрона {new_winner+1}")
+                else:
+                    print("Подходящий нейрон не найден. Создаём новый нейрон.")
+                    T_weights, B_weights = add_new_neuron(sample, T_weights, B_weights)
+
+        # Отображаем текущее состояние весов
+        print("Текущее состояние сети:")
+        print(f"Количество нейронов: {len(T_weights)}")
+
+        for j in range(len(T_weights)):
+            print(f"\nНейрон {j+1}:")
+            print(f"  Веса T_{j+1}: {T_weights[j]}")
+            print(f"  Веса B_{j+1}: {B_weights[j]}")
+            # Показываем матрицу 2×6 для наглядности
+            b_matrix = np.array(B_weights[j]).reshape(PIXEL_ROWS, PIXEL_COLS)
+            print(f"  Матрица B_{j+1} ({PIXEL_ROWS}×{PIXEL_COLS}):")
+            for row in b_matrix:
+                print(f"    {row}")
+
+        show_prototypes_grid(B_weights)
+
+        # Пауза для пошагового просмотра
+        if step_idx < len(samples) - 1:
+            input("\nНажмите Enter для продолжения...")
+            clear_output(wait=True)
+
+# 5. Итоговые результаты после обучения
+print("Итоговые результаты обучения")
+
+print(f"\n1. Количество обученных нейронов в слое распознавания: {len(T_weights)}")
+
+print(f"\n2. Весовые коэффициенты Bj и Tj обученных нейронов:")
+for j in range(len(T_weights)):
+    print(f"\n   Нейрон {j+1}:")
+    print(f"     T{j+1} = {T_weights[j]}")
+    print(f"     B{j+1} = {B_weights[j]}")
+    # Показываем в виде матрицы 2×6
+    b_matrix = np.array(B_weights[j]).reshape(PIXEL_ROWS, PIXEL_COLS)
+    print(f"     Матрица B{j+1} ({PIXEL_ROWS}×{PIXEL_COLS}):")
+    for row in b_matrix:
+        print(f"       {row}")
+
+print(f"\n3. Образцы, запомненные обученными нейронами:")
+for j in range(len(B_weights)):
+    print(f"\n   Нейрон {j+1}:")
+    show_pixel_grid(B_weights[j], title=f"Образец нейрона {j+1}")
+
+# Классификация образцов
+print(f"\n4. Распределение исходных образцов по нейронам:")
+for i, samp in enumerate(samples):
+    if len(T_weights) > 0:
+        acts = compute_activation(samp, T_weights)
+        winner = np.argmax(acts)
+        match_val = compute_match(samp, B_weights[winner])
+        print(f"   Образец {i+1} -> Нейрон {winner+1} (сходство = {match_val:.3f})")
+    else:
+        print(f"   Образец {i+1} -> нет нейронов")
+
+print("Обучение завершено")
