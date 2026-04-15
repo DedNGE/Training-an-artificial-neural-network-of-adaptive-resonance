@@ -1,0 +1,239 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from PIL import Image
+import os
+from google.colab import drive
+drive.mount('/content/drive')
+
+# Класс нейрона
+class RecognitionNeuron:
+    def __init__(self, T_vector, L=2):
+        self.T = np.array(T_vector, dtype=int)
+        self.m = np.sum(self.T)
+        self.L = L
+        if self.m > 0:
+            self.B = (self.L * self.T) / (self.L - 1 + self.m)
+        else:
+            self.B = np.zeros_like(self.T)
+
+    def activation(self, C_vector):
+        return np.dot(self.B, C_vector)
+
+# Класс сети АРТ-1
+class ART1Network:
+    def __init__(self, input_dim, rho, L=2):
+        self.input_dim = input_dim
+        self.rho = rho
+        self.L = L
+        T_uncommitted = np.ones(input_dim, dtype=int)
+        self.neurons = [RecognitionNeuron(T_uncommitted, L)]
+
+    def _compute_similarity(self, X, C):
+        if np.sum(X) == 0:
+            return 0.0
+        return np.sum(X & C) / np.sum(X)
+
+    def _find_winner(self, C):
+        S = [neuron.activation(C) for neuron in self.neurons]
+        winner_idx = np.argmax(S)
+        return winner_idx, S
+
+    def _learn_neuron(self, neuron, C):
+        neuron.T = C.copy()
+        neuron.m = np.sum(C)
+        if neuron.m > 0:
+            neuron.B = (self.L * C) / (self.L - 1 + neuron.m)
+        else:
+            neuron.B = np.zeros_like(C)
+
+    def train_step(self, X, verbose=True):
+        X = np.array(X, dtype=int)
+        C = X.copy()
+        winner_idx, S_values = self._find_winner(C)
+
+        if verbose:
+            self._print_S_values(S_values)
+
+        while True:
+            if winner_idx == 0:
+                new_neuron = RecognitionNeuron(X, self.L)
+                self.neurons.append(new_neuron)
+                if verbose:
+                    print(f"  -> Создан новый нейрон {len(self.neurons)-1}")
+                return winner_idx, 0.0, True
+
+            winner_neuron = self.neurons[winner_idx]
+            C = X & winner_neuron.T
+            similarity = self._compute_similarity(X, C)
+
+            if verbose:
+                self._print_similarity_result(similarity)
+
+            if similarity >= self.rho:
+                if verbose:
+                    print(f"  -> Переобучение нейрона {winner_idx}")
+                self._learn_neuron(winner_neuron, C)
+                return winner_idx, similarity, False
+            else:
+                if verbose:
+                    print(f"  -> Сброс нейрона {winner_idx}, поиск дальше")
+                saved_B = winner_neuron.B.copy()
+                winner_neuron.B = np.full_like(winner_neuron.B, -np.inf)
+                new_winner, _ = self._find_winner(C)
+                winner_neuron.B = saved_B
+                if new_winner == winner_idx:
+                    new_neuron = RecognitionNeuron(X, self.L)
+                    self.neurons.append(new_neuron)
+                    return new_winner, 0.0, True
+                winner_idx = new_winner
+
+    def train(self, samples, verbose=True):
+        for i, X in enumerate(samples):
+            if verbose:
+                self._print_step_header(i+1)
+                self._show_sample(X)
+            winner, sim, created = self.train_step(X, verbose)
+            if verbose:
+                self._print_weights()
+
+    def get_trained_prototypes(self):
+        return [n.T for n in self.neurons[1:]]
+
+    def show_prototypes(self, image_shape=(16,16)):
+        prototypes = self.get_trained_prototypes()
+        if not prototypes:
+            print("Нет обученных нейронов")
+            return
+        n = len(prototypes)
+        cols = min(4, n)
+        rows = (n + cols - 1) // cols
+        fig, axes = plt.subplots(rows, cols, figsize=(cols*2, rows*2))
+        if n == 1:
+            axes = [axes]
+        axes = axes.flatten()
+        for i, proto in enumerate(prototypes):
+            img = proto.reshape(image_shape)
+            axes[i].imshow(img, cmap='gray', vmin=0, vmax=1)
+            axes[i].set_title(f"Нейрон {i+1}")
+            axes[i].axis('off')
+        for j in range(i+1, len(axes)):
+            axes[j].axis('off')
+        plt.tight_layout()
+        plt.show()
+
+    def _show_sample(self, X, shape=(16,16)):
+        img = X.reshape(shape)
+        plt.figure(figsize=(2,2))
+        plt.imshow(img, cmap='gray', vmin=0, vmax=1)
+        plt.title("Текущий образец")
+        plt.axis('off')
+        plt.show()
+
+    # Фунцкии для ровного вывода
+    def _print_step_header(self, step_num):
+        print(f"  Шаг {step_num}: предъявление очередного образца")
+
+    def _print_S_values(self, S_values):
+        """Ровный вывод выходных значений S нейронов"""
+        print("\n  Выходные значения S нейронов слоя распознавания:")
+        print("  " + "-" * 50)
+        # Выводим в строку через пробел
+        line = "  "
+        for idx, val in enumerate(S_values):
+            if idx == 0:
+                line += f"S0(нераспр)={val:.4f}  "
+            else:
+                line += f"S{idx}={val:.4f}  "
+        print(line)
+        print("  " + "-" * 50)
+
+    def _print_similarity_result(self, similarity):
+        """Ровный вывод результата сравнения"""
+        print(f"\n  Результат сравнения текущего образца и отклика нейрона-победителя:")
+        print(f"  Мера сходства ρ = {similarity:.4f}  |  Порог ρ_порог = {self.rho}")
+        print(f"  {'+ Сходство >= порога' if similarity >= self.rho else '- Сходство < порога'}")
+
+    def _print_weights(self):
+        """Аккуратный ровный вывод весовых коэффициентов Bj и Tj"""
+        trained = self.neurons[1:]
+        print(f"  Состояние сети после обучения")
+        print(f"  Количество обученных нейронов в слое распознавания: {len(trained)}")
+        print()
+
+        for j, neuron in enumerate(trained):
+            print(f"  ┌{'─'*68}┐")
+            print(f"  │ Нейрон {j+1}                                      │")
+            print(f"  ├{'─'*68}┤")
+
+            # Вывод Tj - компактно, по 20 элементов в строке
+            print(f"  │ T{1} = {self._format_vector(neuron.T, 20)} │")
+
+            # Вывод Bj - с округлением до 3 знаков
+            B_rounded = np.round(neuron.B, 3)
+            print(f"  │ B{1} = {self._format_vector(B_rounded, 20)} │")
+            print(f"  └{'─'*68}┘")
+            print()
+
+    def _format_vector(self, vec, chars_per_line=20):
+        """Форматирует вектор в ровные строки по chars_per_line элементов"""
+        vec_str = ' '.join([f'{x:>3}' if isinstance(x, int) else f'{x:>5.3f}' for x in vec])
+
+        # Разбиваем на строки
+        lines = []
+        words = vec_str.split()
+        for i in range(0, len(words), chars_per_line):
+            line = ' '.join(words[i:i+chars_per_line])
+            lines.append(line)
+
+        if len(lines) == 1:
+            return lines[0]
+        else:
+            # Возвращаем с переносами и отступами
+            result = lines[0] + '\n  │        ' + '\n  │        '.join(lines[1:])
+            return result
+
+# Загрузка изображения
+def load_images_from_folder(folder_path, size=(16,16), threshold=128):
+    images = []
+    filenames = []
+    for filename in sorted(os.listdir(folder_path)):
+        if filename.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp', '.gif')):
+            img_path = os.path.join(folder_path, filename)
+            img = Image.open(img_path).convert('L')
+            img = img.resize(size)
+            img_array = np.array(img)
+            binary = (img_array > threshold).astype(int)
+            images.append(binary.flatten())
+            filenames.append(filename)
+    return np.array(images), filenames
+
+# Начало работы
+# Укажите путь к папке с изображениями
+folder_path = '/content/drive/MyDrive/Colab_Notebooks/ARTicon16_images'
+
+print("Подключение Google Диска...")
+drive.mount('/content/drive')
+
+print(f"\nЗагрузка изображений из: {folder_path}")
+
+if os.path.exists(folder_path):
+    samples, filenames = load_images_from_folder(folder_path, size=(16,16))
+    print(f"\n+ Загружено {len(samples)} изображений (16×16 = 256 пикселей)")
+    print(f"  Файлы: {', '.join(filenames[:5])}{'...' if len(filenames)>5 else ''}")
+
+    # Обучени при пороге ρ = ?
+    rho = 0.5
+    print(f"\n  Обучение при пороге сходства ρ = {rho}")
+
+    net = ART1Network(input_dim=16*16, rho=rho, L=2)
+    net.train(samples, verbose=True)
+
+    print(f"\n  Итоговый результат (ρ = {rho})")
+    print(f"  Количество обученных нейронов: {len(net.get_trained_prototypes())}")
+    print(f"\n  Образцы, запомненные обученными нейронами:")
+    net.show_prototypes()
+
+else:
+    print(f"\n- Ошибка: Папка не найдена: {folder_path}")
+    print("\nПоиск папки ARTicon16_images на Google Диске:")
+    !find "/content/drive/MyDrive/" -name "ARTicon16_images" -type d 2>/dev/null
